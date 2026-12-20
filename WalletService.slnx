@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/WalletService.Api/WalletService.Api.csproj" />
+    <Project Path="src/WalletService.Domain/WalletService.Domain.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/WalletService.Tests/WalletService.Tests.csproj" />
+  </Folder>
+</Solution>
