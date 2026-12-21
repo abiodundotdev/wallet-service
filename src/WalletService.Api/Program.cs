@@ -1,3 +1,4 @@
+using Azure.Monitor.OpenTelemetry.Exporter;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using OpenTelemetry.Logs;
@@ -24,6 +25,7 @@ builder.Services.AddScoped<WalletOperations>();
 
 builder.Services.AddKafkaMessaging(builder.Configuration);
 builder.Services.AddKafkaConsumer<CollectionsHandler>(builder.Configuration, builder.Configuration["Kafka:Topics:Collections"] ?? "mobile-money.collections");
+builder.Services.AddServiceBusTransport<CollectionsHandler>(builder.Configuration, "mobile-money.collections"); // Azure Service Bus when configured
 builder.Services.AddSingleton<OutboxDispatcher>();
 if (builder.Configuration["Outbox:Enabled"] != "false")
     builder.Services.AddHostedService(sp => sp.GetRequiredService<OutboxDispatcher>());
@@ -36,11 +38,13 @@ builder.Services.AddHealthChecks().AddDbContextCheck<WalletDbContext>("database"
 // and logs over OTLP; JSON logs on stdout with trace ids.
 builder.Logging.AddJsonConsole(o => o.IncludeScopes = true);
 builder.Logging.AddOpenTelemetry(o => { o.IncludeFormattedMessage = true; o.IncludeScopes = true; });
+// Application Insights: set APPLICATIONINSIGHTS_CONNECTION_STRING and traces, metrics and logs are exported there too.
+var appInsights = builder.Configuration["APPLICATIONINSIGHTS_CONNECTION_STRING"];
 builder.Services.AddOpenTelemetry()
     .ConfigureResource(r => r.AddService("wallet-service", serviceVersion: "1.0.0"))
-    .WithTracing(t => t.AddAspNetCoreInstrumentation().AddHttpClientInstrumentation().AddSource(KafkaTelemetry.SourceName).AddOtlpExporter())
-    .WithMetrics(m => m.AddAspNetCoreInstrumentation().AddHttpClientInstrumentation().AddRuntimeInstrumentation().AddMeter(WalletMetrics.MeterName).AddOtlpExporter())
-    .WithLogging(l => l.AddOtlpExporter());
+    .WithTracing(t => { t.AddAspNetCoreInstrumentation().AddHttpClientInstrumentation().AddSource(KafkaTelemetry.SourceName).AddSource("Azure.Messaging.ServiceBus.*").AddOtlpExporter(); if (!string.IsNullOrWhiteSpace(appInsights)) t.AddAzureMonitorTraceExporter(o => o.ConnectionString = appInsights); })
+    .WithMetrics(m => { m.AddAspNetCoreInstrumentation().AddHttpClientInstrumentation().AddRuntimeInstrumentation().AddMeter(WalletMetrics.MeterName).AddOtlpExporter(); if (!string.IsNullOrWhiteSpace(appInsights)) m.AddAzureMonitorMetricExporter(o => o.ConnectionString = appInsights); })
+    .WithLogging(l => { l.AddOtlpExporter(); if (!string.IsNullOrWhiteSpace(appInsights)) l.AddAzureMonitorLogExporter(o => o.ConnectionString = appInsights); });
 
 var app = builder.Build();
 
